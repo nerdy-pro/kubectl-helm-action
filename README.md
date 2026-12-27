@@ -1,19 +1,20 @@
 # kubectl-helm-action
 
 Run Helm and kubectl commands in a GitHub Actions Docker step on Linux amd64 or arm64.
-The image includes Helm v4.3.1, kubectl v1.35.12 and Mike Farah's yq v4.40.5.
+The image includes Helm v4.3.1, kubectl v1.36.8 and Mike Farah's yq v4.40.5.
 The Docker build verifies each download's SHA-256 checksum and prints its version.
 
-| Cluster | Kubernetes |
+| Cluster | Kubernetes API observed on 2026-12-27 |
 | --- | --- |
-| `do-fra1-nerdy-pro-cluster` | `v1.34.10` |
-| `twc-nerdy-cluster` | `v1.34.3+k0s` |
-| `twc-nerdy-prorucluster` | `v1.35.2+k0s` |
+| `twc-nerdy-cluster` | `v1.37.4+k0s` |
+| `twc-nerdy-prorucluster` | `v1.37.4+k0s` |
 
-Both selected tools cover these versions under the
-[Helm support policy](https://helm.sh/docs/topics/version_skew/) and
-[Kubernetes version skew policy](https://kubernetes.io/releases/version-skew-policy/).
-Check the three server versions again before publishing.
+The DigitalOcean cluster `do-fra1-nerdy-pro-cluster` was retired.
+kubectl v1.36 supports API servers from Kubernetes 1.35 through 1.37.
+Helm v4.3 supports Kubernetes 1.34 through 1.37.
+Verify the server versions again before publishing.
+[Helm support policy](https://helm.sh/docs/topics/version_skew/) ·
+[Kubernetes version skew policy](https://kubernetes.io/releases/version-skew-policy/#kubectl)
 
 ## Usage
 
@@ -54,25 +55,27 @@ tools for future runs. It does not roll back a release or its data.
 
 ## Verify and roll out
 
-Run `tests/smoke.sh` with Docker and kind v0.31.0. It uses a disposable
+Run `tests/smoke.sh` with Docker and kind. It uses a disposable
 cluster and kubeconfig and verifies quoted and multiline inputs, the exact
 failure status, first install, an upgrade with no rollout, an image upgrade
 and the rollback after a failed image pull. It also checks YAML parsing with yq.
 In a separate namespace, the previous image installs a release with Helm 3.13.3.
 Helm 4 then upgrades it and rolls back to revision 1. The test checks the
 Deployment UID, Helm ownership metadata, running image and release history.
-Set `KIND` to the kind binary
-path or set `KIND_NODE_IMAGE` to test another supported Kubernetes version.
+Set `KIND` to the kind binary path. To rehearse the current Timeweb API
+minor version, run the smoke test with kind v0.33.0 and its Kubernetes 1.37
+node image.
 
-1. Publish the reviewed candidate commit to a separate release ref so
-   existing `@master` callers keep their current behavior. Use the complete
-   candidate commit SHA in each workflow after the candidate passes CI.
-2. Stage the two ClusterIssuer repositories with their existing chart
-   arguments and confirm the complete rendered ClusterIssuer objects match
-   the previous tool version. Update the dry-run and deployment workflow
-   references together, first in `nerdy-pro/nerdy-cluster-issuer` and then
-   in `nerdy-pro/timeweb-nerdy-pro-ru-cluster-issuer`. Inspect the dry run
-   before enabling a deployment on each repository.
-3. Restore `00afa7d4990be99505491ba07c31cf50ce11319c` in both workflows
-   of a repository to revert its action version. Use the existing release
-   procedure if any workloads also need to be restored.
+```sh
+KIND_NODE_IMAGE=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 \
+  bash tests/smoke.sh
+```
+
+1. Publish the reviewed candidate commit on a separate release ref. Use the
+   complete candidate commit SHA after the candidate passes CI.
+2. Update validation and deployment workflow pins together for each
+   consuming repository. Inspect its rendered resources and validate the
+   upgrade against the target Kubernetes version before enabling deployment.
+3. Record the previous reviewed action SHA for each consumer. Check its
+   Kubernetes compatibility before restoring that pin. Follow the
+   consumer's release recovery procedure to restore deployed workloads.

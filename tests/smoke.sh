@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+image_only=false
+if [[ $# -eq 1 && $1 == --image-only ]]; then
+    image_only=true
+elif [[ $# -ne 0 ]]; then
+    echo "Usage: $0 [--image-only]" >&2
+    exit 2
+fi
+
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 kind=${KIND:-kind}
 node_image=${KIND_NODE_IMAGE:-kindest/node:v1.35.0@sha256:452d707d4862f52530247495d180205e029056831160e22870e37e3f6c1ac31f}
@@ -10,7 +18,9 @@ action_image="$cluster:local"
 legacy_image=dtzar/helm-kubectl:3.13@sha256:02604339c977f31a6961bd958c64550378f866a2a955e74305afc618a19c7939
 export KUBECONFIG="$temp_dir/kubeconfig"
 cleanup() {
-    "$kind" delete cluster --name "$cluster" || true
+    if [[ $image_only == false ]]; then
+        "$kind" delete cluster --name "$cluster" || true
+    fi
     docker image rm "$action_image" >/dev/null 2>&1 || true
     rm -rf "$temp_dir"
 }
@@ -20,7 +30,11 @@ docker build --progress=plain -t "$action_image" .
 helm_version=$(docker run --rm "$action_image" 'helm version --template "{{.Version}}"')
 kubectl_version=$(docker run --rm "$action_image" 'kubectl version --client -o json | jq -r .clientVersion.gitVersion')
 test "$helm_version" = v4.3.1
-test "$kubectl_version" = v1.35.12
+expected_kubectl_version=v1.36.8
+if [[ $kubectl_version != "$expected_kubectl_version" ]]; then
+    echo "Expected kubectl $expected_kubectl_version, got $kubectl_version" >&2
+    exit 1
+fi
 echo "Verified Helm $helm_version and kubectl $kubectl_version"
 docker run --rm "$action_image" 'yq --version | grep -F "version v4.40.5"
     echo "name: smoke" | yq -e ".name == \"smoke\"" -'
@@ -29,6 +43,10 @@ status=0
 docker run --rm "$action_image" $'sh -c "exit 37"\ntrue' || status=$?
 test "$status" -eq 37
 echo "Verified quoted multiline input and exit status $status"
+
+if [[ $image_only == true ]]; then
+    exit 0
+fi
 
 "$kind" create cluster --name "$cluster" --image "$node_image" --wait 120s
 "$kind" get kubeconfig --name "$cluster" --internal > "$KUBECONFIG"
